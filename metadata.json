@@ -1,0 +1,8 @@
+{
+  "name": "Tenis Club Manager — Essential 2K",
+  "description": "Demostración comercial SaaS Essential 2K (US$ 2.000) para administración de clubes, canchas, reservas, validación de pagos, comunidad y sedes en Panamá.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
