@@ -4,25 +4,32 @@ import {
   CheckCircle2,
   ChevronDown,
   CreditCard,
+  Lock,
   LogOut,
   MapPin,
   Menu,
   RotateCcw,
   Search,
-  Shield,
-  Sparkles,
-  User,
-  Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BrandLogo, PlayerAvatar } from './VisualAssets';
-import type { Role } from '../types/tennis';
+import type { NavFilterIntent, Role } from '../types/tennis';
+import { formatUSD } from '../utils/tennisLogic';
 
 interface HeaderBarProps {
   onToggleSidebar?: () => void;
-  onNavigateModule?: (module: string) => void;
+  onNavigateModule?: (module: string, intent?: NavFilterIntent) => void;
 }
+
+const ROLE_OPTIONS: { rol: Role; label: string; desc: string }[] = [
+  { rol: 'superadmin', label: 'Administrador General', desc: 'Acceso total a 3 sedes, políticas y afiliaciones' },
+  { rol: 'admin', label: 'Administrador de Sede', desc: 'Carlos Morales · Tenis Club Panamá' },
+  { rol: 'recepcion', label: 'Recepción / Operación', desc: 'Agenda, lista de espera, pagos y check-in' },
+  { rol: 'finanzas', label: 'Finanzas y Reportes', desc: 'Validación manual e ingresos (sin notas deportivas)' },
+  { rol: 'mantenimiento', label: 'Mantenimiento', desc: 'Canchas, bloqueos e incidencias técnicas' },
+  { rol: 'instructor', label: 'Instructor Autorizado', desc: 'Solo sus clases y seguimiento autorizado' },
+];
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleSidebar,
@@ -33,6 +40,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     currentUser,
     activeSede,
     pendingReceiptsCount,
+    pendingAttentionCount,
+    hasPermission,
     switchSede,
     switchRole,
     resetDemoData,
@@ -50,7 +59,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
-  // Close menus when clicking outside
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (sedeRef.current && !sedeRef.current.contains(e.target as Node)) {
@@ -75,38 +83,54 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     (n) => n.usuarioId === currentUser.id || n.usuarioId === 'ALL'
   );
 
-  // Search results calculation
   const searchResults = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return null;
 
-    const matchedUsers = state.usuarios
-      .filter((u) => u.nombre.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-      .slice(0, 4);
+    const matchedUsers = hasPermission('jugadores')
+      ? state.usuarios
+          .filter(
+            (u) =>
+              u.rol === 'jugador' &&
+              (u.nombre.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+          )
+          .slice(0, 4)
+      : [];
 
-    const matchedReservas = state.reservas
-      .filter(
-        (r) =>
-          r.codigo.toLowerCase().includes(q) ||
-          r.participantes.some((p) => p.toLowerCase().includes(q))
-      )
-      .slice(0, 4);
+    const matchedReservas = hasPermission('calendario')
+      ? state.reservas
+          .filter(
+            (r) =>
+              r.codigo.toLowerCase().includes(q) ||
+              r.participantes.some((p) => p.toLowerCase().includes(q))
+          )
+          .slice(0, 4)
+      : [];
 
-    const matchedCanchas = state.canchas
-      .filter((c) => c.nombre.toLowerCase().includes(q) || c.superficie.toLowerCase().includes(q))
-      .slice(0, 4);
+    const matchedCanchas = hasPermission('canchas')
+      ? state.canchas
+          .filter((c) => c.nombre.toLowerCase().includes(q) || c.superficie.toLowerCase().includes(q))
+          .slice(0, 3)
+      : [];
 
-    const matchedClases = state.clases
-      .filter((cl) => cl.titulo.toLowerCase().includes(q))
-      .slice(0, 4);
+    const matchedPartidos = hasPermission('partidos')
+      ? state.partidos
+          .filter((p) => !p.privadoExterno && p.titulo.toLowerCase().includes(q))
+          .slice(0, 3)
+      : [];
+
+    const matchedClases = hasPermission('clases_instructores')
+      ? state.clases.filter((cl) => cl.titulo.toLowerCase().includes(q)).slice(0, 3)
+      : [];
 
     return {
       users: matchedUsers,
       reservas: matchedReservas,
       canchas: matchedCanchas,
+      partidos: matchedPartidos,
       clases: matchedClases,
     };
-  }, [searchQuery, state]);
+  }, [searchQuery, state, hasPermission]);
 
   const initials = currentUser.nombre
     .split(' ')
@@ -116,48 +140,41 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     .join('')
     .toUpperCase();
 
-  const isGeneralAdmin = currentUser.rol === 'superadmin' || currentUser.id === 'u_admin_general';
-
-  const roleLabel = isGeneralAdmin
-    ? 'Administrador General'
-    : currentUser.rol === 'admin'
-      ? 'Administrador de Sede'
-      : currentUser.rol === 'instructor'
-        ? 'Instructor'
-        : 'Jugador';
+  const roleInfo = ROLE_OPTIONS.find((r) => r.rol === currentUser.rol);
+  const roleLabel = roleInfo?.label || 'Usuario';
+  const canSwitchAnySede = currentUser.rol === 'superadmin' || currentUser.rol === 'finanzas';
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#18243E] text-white border-b border-white/10 shadow-md">
-      <div className="w-full px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-        {/* Left: Brand Wordmark + Collapse Button */}
-        <div className="flex items-center gap-3 shrink-0">
+    <header className="sticky top-0 z-30 w-full bg-[#18243E] text-white border-b border-white/10 shadow-md shrink-0">
+      <div className="w-full px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+        {/* Left: Menu Trigger + Brand */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={onToggleSidebar}
             aria-label="Alternar menú lateral"
-            className="p-2 -ml-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            className="p-2 -ml-1.5 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
           >
             <Menu className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-2.5">
-            <BrandLogo size="sm" className="h-9 w-auto drop-shadow-sm" />
+          <div className="flex items-center gap-2">
+            <BrandLogo size="sm" className="h-8 sm:h-9 w-auto drop-shadow-sm" />
             <div className="hidden lg:flex items-center gap-2">
               <span className="font-extrabold text-sm tracking-wider uppercase text-white whitespace-nowrap">
                 TENIS CLUB MANAGER
               </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ACD638]/20 text-[#ACD638] text-[10px] font-black border border-[#ACD638]/30">
-                <Sparkles className="w-3 h-3" />
-                ESSENTIAL 2K
+              <span className="text-[10px] font-bold text-[#ACD638] uppercase tracking-wider">
+                Essential V2 · USD
               </span>
             </div>
           </div>
         </div>
 
         {/* Center: Global Search Input */}
-        <div className="flex-1 max-w-xl mx-2 relative">
+        <div className="flex-1 max-w-md mx-1 sm:mx-2 relative">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -166,8 +183,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 setShowSearchModal(true);
               }}
               onFocus={() => setShowSearchModal(true)}
-              placeholder="Buscar reserva, jugador, cancha, comprobante..."
-              className="w-full pl-10 pr-9 py-2 rounded-xl bg-white/10 hover:bg-white/15 focus:bg-white focus:text-[#18243E] text-white text-xs sm:text-sm placeholder:text-slate-300 border border-white/10 focus:outline-none focus:ring-2 focus:ring-[#ACD638] transition shadow-inner"
+              placeholder="Buscar reserva, jugador, partido..."
+              className="w-full pl-8 sm:pl-9 pr-8 py-1.5 sm:py-2 rounded-xl bg-white/10 hover:bg-white/15 focus:bg-white focus:text-[#18243E] text-white text-xs placeholder:text-slate-300 border border-white/10 focus:outline-none focus:ring-2 focus:ring-[#ACD638] transition"
             />
             {searchQuery && (
               <button
@@ -176,24 +193,25 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   setSearchQuery('');
                   setShowSearchModal(false);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          {/* Instant Search Results Flyout */}
+          {/* Search Flyout */}
           {showSearchModal && searchResults && (
-            <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 max-h-96 overflow-y-auto z-50 animate-in fade-in slide-in-from-top-2">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-15 sm:top-full sm:mt-2 bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 max-h-[70vh] overflow-y-auto z-50">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                  Resultados para &quot;{searchQuery}&quot;
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  Coincidencias para &quot;{searchQuery}&quot;
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowSearchModal(false)}
-                  className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="text-xs text-slate-500 hover:text-slate-700 font-semibold cursor-pointer"
                 >
                   Cerrar
                 </button>
@@ -202,9 +220,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               {searchResults.users.length === 0 &&
               searchResults.reservas.length === 0 &&
               searchResults.canchas.length === 0 &&
+              searchResults.partidos.length === 0 &&
               searchResults.clases.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-500">
-                  No se encontraron coincidencias para &quot;{searchQuery}&quot;
+                <p className="py-5 text-center text-xs text-slate-500">
+                  Sin resultados visibles para tu rol actual.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -213,25 +232,27 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       <p className="text-[11px] font-bold text-[#273758] mb-1">Jugadores</p>
                       <div className="space-y-1">
                         {searchResults.users.map((u) => (
-                          <div
+                          <button
                             key={u.id}
+                            type="button"
                             onClick={() => {
-                              onNavigateModule?.('jugadores');
+                              onNavigateModule?.('jugadores', { search: u.nombre });
                               setShowSearchModal(false);
                             }}
-                            className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
+                            className="w-full text-left flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
                           >
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
                               <PlayerAvatar nombre={u.nombre} seed={u.avatarSeed} size="xs" />
-                              <div>
-                                <span className="font-bold text-[#1E2B45] block">{u.nombre}</span>
-                                <span className="text-[10px] text-slate-400">{u.email}</span>
+                              <div className="min-w-0">
+                                <span className="font-bold text-[#1E2B45] block truncate">
+                                  {u.nombre}
+                                </span>
+                                <span className="text-[10px] text-slate-400 truncate block">
+                                  {u.categoria} · {u.nivel}
+                                </span>
                               </div>
                             </div>
-                            <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600">
-                              {u.categoria}
-                            </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -242,24 +263,49 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       <p className="text-[11px] font-bold text-[#273758] mb-1">Reservas</p>
                       <div className="space-y-1">
                         {searchResults.reservas.map((r) => (
-                          <div
+                          <button
                             key={r.id}
+                            type="button"
                             onClick={() => {
                               onNavigateModule?.('calendario');
                               setShowSearchModal(false);
                             }}
-                            className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
+                            className="w-full text-left flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs gap-2"
                           >
-                            <div>
+                            <div className="truncate">
                               <span className="font-mono font-bold text-[#273758]">{r.codigo}</span>
                               <span className="text-[11px] text-slate-500 ml-2">
-                                {r.participantes[0]} · {r.fecha} {r.horaInicio}
+                                {r.participantes[0]} · {r.fecha}
                               </span>
                             </div>
-                            <span className="px-2 py-0.5 rounded bg-[#ACD638]/20 text-[10px] font-bold text-[#4B6B10]">
+                            <span className="px-2 py-0.5 rounded bg-[#ACD638]/20 text-[10px] font-bold text-[#4B6B10] shrink-0">
                               {r.estado}
                             </span>
-                          </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {searchResults.partidos.length > 0 && (
+                    <div>
+                      <p className="text-[11px] font-bold text-[#273758] mb-1">Partidos</p>
+                      <div className="space-y-1">
+                        {searchResults.partidos.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              onNavigateModule?.('partidos', { search: p.titulo });
+                              setShowSearchModal(false);
+                            }}
+                            className="w-full text-left flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
+                          >
+                            <span className="font-semibold text-[#1E2B45] truncate">{p.titulo}</span>
+                            <span className="text-[10px] text-slate-500 shrink-0 ml-2">
+                              {p.tipo} · {p.fecha}
+                            </span>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -270,19 +316,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       <p className="text-[11px] font-bold text-[#273758] mb-1">Canchas</p>
                       <div className="space-y-1">
                         {searchResults.canchas.map((c) => (
-                          <div
+                          <button
                             key={c.id}
+                            type="button"
                             onClick={() => {
                               onNavigateModule?.('canchas');
                               setShowSearchModal(false);
                             }}
-                            className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
+                            className="w-full text-left flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
                           >
                             <span className="font-semibold text-[#1E2B45]">{c.nombre}</span>
-                            <span className="text-[10px] font-bold text-[#273758]">
-                              B/. {c.precioHora}.00/h
+                            <span className="text-[10px] font-bold text-[#273758] tabular-nums">
+                              {formatUSD(c.precioHora, false)}/h
                             </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -290,22 +337,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
                   {searchResults.clases.length > 0 && (
                     <div>
-                      <p className="text-[11px] font-bold text-[#273758] mb-1">Clases y Programas</p>
+                      <p className="text-[11px] font-bold text-[#273758] mb-1">Clases</p>
                       <div className="space-y-1">
                         {searchResults.clases.map((cl) => (
-                          <div
+                          <button
                             key={cl.id}
+                            type="button"
                             onClick={() => {
                               onNavigateModule?.('clases_instructores');
                               setShowSearchModal(false);
                             }}
-                            className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
+                            className="w-full text-left flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs"
                           >
-                            <span className="font-semibold text-[#1E2B45]">{cl.titulo}</span>
-                            <span className="text-[10px] text-slate-400">
+                            <span className="font-semibold text-[#1E2B45] truncate">{cl.titulo}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0 ml-2">
                               {cl.fecha} {cl.horaInicio}
                             </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -316,67 +364,78 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        {/* Right: Actions, Sede Switcher, Notifications, User */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Quick Pending Payment Validation Trigger */}
-          {pendingReceiptsCount > 0 && (
+        {/* Right: Quick Action, Sede Switcher, Attention Bell, Profile */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {pendingReceiptsCount > 0 && hasPermission('validacion_pagos') && (
             <button
               type="button"
-              onClick={() => onNavigateModule?.('validacion_pagos')}
+              onClick={() => onNavigateModule?.('validacion_pagos', { estado: 'PENDIENTES' })}
               title="Comprobantes pendientes de validación manual"
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#ACD638] text-[#121C30] hover:bg-[#b8e242] transition cursor-pointer text-xs font-black shadow-sm"
+              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#ACD638] text-[#121C30] hover:bg-[#b8e242] transition cursor-pointer text-xs font-black shadow-sm"
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>{pendingReceiptsCount} por validar</span>
+              <span className="tabular-nums">{pendingReceiptsCount} por validar</span>
             </button>
           )}
 
-          {/* Sede Switcher (Requirement 4 & 12) */}
+          {/* Sede Switcher */}
           <div className="relative" ref={sedeRef}>
             <button
               type="button"
               onClick={() => setShowSedeMenu((v) => !v)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold transition cursor-pointer border border-white/5"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold transition cursor-pointer border border-white/5"
             >
               <MapPin className="w-3.5 h-3.5 text-[#ACD638] shrink-0" />
-              <span className="hidden md:inline max-w-[140px] truncate">
-                {activeSede.nombre}
-              </span>
-              <span className="md:hidden">Sede</span>
+              <span className="hidden md:inline max-w-[130px] truncate">{activeSede.nombre}</span>
+              <span className="md:hidden text-[11px]">Sede</span>
               <ChevronDown className="w-3 h-3 text-slate-300" />
             </button>
 
             {showSedeMenu && (
-              <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 text-[#1E2B45] p-2 z-50 animate-in fade-in slide-in-from-top-1">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-15 sm:top-full sm:mt-2 w-72 max-w-[92vw] bg-white rounded-2xl shadow-xl border border-slate-200 text-[#1E2B45] p-2 z-50">
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2.5 py-1">
-                  Sedes Participantes (Essential 2K)
+                  Sedes Participantes
                 </p>
                 <div className="space-y-1 mt-1">
-                  {state.sedes.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        switchSede(s.id);
-                        setShowSedeMenu(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
-                        s.id === activeSede.id
-                          ? 'bg-[#ACD638]/20 text-[#273758] font-bold'
-                          : 'hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <div className="truncate">
-                        <span className="block truncate">{s.nombre}</span>
-                        <span className="text-[10px] text-slate-400 block font-normal">
-                          {s.distrito}, {s.provincia} · {s.tipo}
-                        </span>
-                      </div>
-                      {s.id === activeSede.id && (
-                        <CheckCircle2 className="w-4 h-4 text-[#4B6B10] shrink-0 ml-1" />
-                      )}
-                    </button>
-                  ))}
+                  {state.sedes.map((s) => {
+                    const allowed =
+                      canSwitchAnySede ||
+                      !currentUser.autorizadoSedes ||
+                      currentUser.autorizadoSedes.includes(s.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        disabled={!allowed}
+                        onClick={() => {
+                          if (!allowed) return;
+                          switchSede(s.id);
+                          setShowSedeMenu(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition ${
+                          !allowed
+                            ? 'opacity-45 cursor-not-allowed text-slate-400'
+                            : s.id === activeSede.id
+                              ? 'bg-[#ACD638]/20 text-[#273758] font-bold cursor-pointer'
+                              : 'hover:bg-slate-50 text-slate-700 cursor-pointer'
+                        }`}
+                      >
+                        <div className="truncate">
+                          <span className="block truncate">{s.nombre}</span>
+                          <span className="text-[10px] text-slate-400 block font-normal">
+                            {s.distrito}, {s.provincia} · {s.tipo}
+                          </span>
+                        </div>
+                        {!allowed ? (
+                          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+                        ) : (
+                          s.id === activeSede.id && (
+                            <CheckCircle2 className="w-4 h-4 text-[#4B6B10] shrink-0 ml-1" />
+                          )
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -390,77 +449,85 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 setShowNotifsMenu((v) => !v);
                 if (!showNotifsMenu) markAllNotificationsRead();
               }}
-              aria-label="Notificaciones"
+              aria-label="Notificaciones y cola de atención"
               className="relative p-2 rounded-xl text-slate-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
+              <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+              {(unreadCount > 0 || pendingAttentionCount > 0) && (
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#ACD638] ring-2 ring-[#18243E]" />
               )}
             </button>
 
             {showNotifsMenu && (
-              <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 z-50 animate-in fade-in slide-in-from-top-1">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-15 sm:top-full sm:mt-2 w-80 sm:w-96 max-w-[92vw] bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 z-50">
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                   <div className="flex items-center gap-1.5">
                     <Bell className="w-4 h-4 text-[#273758]" />
                     <span className="text-xs font-bold text-[#1E2B45]">
-                      Notificaciones ({userNotifications.length})
+                      Cola de Atención ({pendingAttentionCount} pendientes)
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
                       markAllNotificationsRead();
+                      onNavigateModule?.('notificaciones');
                       setShowNotifsMenu(false);
                     }}
-                    className="text-[11px] font-semibold text-[#5E8210] hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-[#4B6B10] hover:underline cursor-pointer"
                   >
-                    Marcar leídas
+                    Ver cola completa
                   </button>
                 </div>
 
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {userNotifications.slice(0, 6).map((n) => (
-                    <div
+                    <button
                       key={n.id}
-                      className="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 transition text-xs space-y-0.5"
+                      type="button"
+                      onClick={() => {
+                        if (n.moduloDestino && hasPermission(n.moduloDestino)) {
+                          onNavigateModule?.(n.moduloDestino);
+                        } else {
+                          onNavigateModule?.('notificaciones');
+                        }
+                        setShowNotifsMenu(false);
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 transition text-xs space-y-0.5 cursor-pointer"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#1E2B45]">{n.titulo}</span>
-                        <span className="text-[10px] text-slate-400">{n.fechaTexto}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1E2B45] truncate">{n.titulo}</span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{n.fechaTexto}</span>
                       </div>
                       <p className="text-slate-600 text-[11px] leading-relaxed">{n.mensaje}</p>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
             )}
           </div>
 
-          {/* User Profile & Demo Switcher (Requirement 12) */}
+          {/* User Profile & 6-Role Switcher */}
           <div className="relative" ref={userRef}>
             <button
               type="button"
               onClick={() => setShowUserMenu((v) => !v)}
-              className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl hover:bg-white/10 transition cursor-pointer"
+              className="flex items-center gap-2 pl-1 pr-1.5 py-1 rounded-xl hover:bg-white/10 transition cursor-pointer"
             >
               <div className="w-8 h-8 rounded-full bg-[#ACD638] text-[#16223B] font-extrabold text-xs flex items-center justify-center shadow-sm shrink-0">
                 {initials}
               </div>
               <div className="hidden sm:block text-left leading-tight">
-                <span className="block text-xs font-bold text-white truncate max-w-[130px]">
+                <span className="block text-xs font-bold text-white truncate max-w-[125px]">
                   {currentUser.nombre}
                 </span>
-                <span className="block text-[10px] text-slate-300 font-medium">
-                  {roleLabel}
-                </span>
+                <span className="block text-[10px] text-slate-300 font-medium">{roleLabel}</span>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </button>
 
             {showUserMenu && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 z-50 animate-in fade-in slide-in-from-top-1 space-y-3">
+              <div className="fixed sm:absolute right-3 sm:right-0 top-15 sm:top-full sm:mt-2 w-80 max-w-[92vw] bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 z-50 space-y-3 max-h-[82vh] overflow-y-auto">
                 <div className="pb-2 border-b border-slate-100 flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-full bg-[#ACD638] text-[#16223B] font-extrabold text-sm flex items-center justify-center shrink-0">
                     {initials}
@@ -468,7 +535,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <div className="truncate">
                     <p className="text-xs font-bold text-[#1E2B45] truncate">{currentUser.nombre}</p>
                     <p className="text-[11px] text-slate-400 truncate">{currentUser.email}</p>
-                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-slate-100 text-[9.5px] font-extrabold text-[#273758]">
+                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded bg-slate-100 text-[9.5px] font-extrabold text-[#273758]">
                       {roleLabel}
                     </span>
                   </div>
@@ -476,56 +543,39 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
                 <div>
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                    Perfiles Demostración Essential 2K
+                    Cambiar Rol Operativo (RBAC Demo)
                   </p>
                   <div className="space-y-1">
-                    {/* Role 1: General Admin */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        switchRole('superadmin');
-                        setShowUserMenu(false);
-                      }}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
-                        isGeneralAdmin
-                          ? 'bg-[#ACD638] text-[#16223B] font-black'
-                          : 'hover:bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      <div>
-                        <span className="block">Administrador General</span>
-                        <span className="block text-[10px] text-slate-500 font-normal">
-                          Acceso a las 3 sedes y afiliaciones
-                        </span>
-                      </div>
-                      {isGeneralAdmin && (
-                        <CheckCircle2 className="w-4 h-4 text-[#16223B] shrink-0" />
-                      )}
-                    </button>
-
-                    {/* Role 2: Sede Admin */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        switchRole('admin');
-                        setShowUserMenu(false);
-                      }}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
-                        !isGeneralAdmin && currentUser.rol === 'admin'
-                          ? 'bg-[#ACD638] text-[#16223B] font-black'
-                          : 'hover:bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      <div>
-                        <span className="block">Administrador de Sede</span>
-                        <span className="block text-[10px] text-slate-500 font-normal">
-                          Carlos Morales · Sede Tenis Club Panamá
-                        </span>
-                      </div>
-                      {!isGeneralAdmin && currentUser.rol === 'admin' && (
-                        <CheckCircle2 className="w-4 h-4 text-[#16223B] shrink-0" />
-                      )}
-                    </button>
+                    {ROLE_OPTIONS.map((opt) => {
+                      const active = currentUser.rol === opt.rol;
+                      return (
+                        <button
+                          key={opt.rol}
+                          type="button"
+                          onClick={() => {
+                            switchRole(opt.rol);
+                            setShowUserMenu(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                            active
+                              ? 'bg-[#ACD638] text-[#16223B] font-black'
+                              : 'hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          <div className="min-w-0 pr-2">
+                            <span className="block truncate">{opt.label}</span>
+                            <span
+                              className={`block text-[10px] font-normal truncate ${
+                                active ? 'text-[#16223B]/80' : 'text-slate-500'
+                              }`}
+                            >
+                              {opt.desc}
+                            </span>
+                          </div>
+                          {active && <CheckCircle2 className="w-4 h-4 text-[#16223B] shrink-0" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

@@ -1,72 +1,182 @@
 import React, { useState } from 'react';
 import {
-  Bell,
   Building2,
-  CheckCircle2,
-  Clock,
-  CreditCard,
+  ClipboardList,
   DollarSign,
-  Globe,
-  HelpCircle,
-  Layers,
-  Lock,
+  FileCheck2,
   RotateCcw,
-  Send,
-  Settings,
   Shield,
-  Trophy,
-  UserCheck,
+  Sliders,
   Users,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
-import type { AfiliacionClub } from '../../../types/tennis';
+import type { RankingCategory, Role } from '../../../types/tennis';
+import { formatUSD } from '../../../utils/tennisLogic';
+
+const MI_CLUB_V2_CONTRACT: {
+  id: string;
+  jugadorModule: string;
+  managerModule: string;
+  contrato: string;
+  estadoSync: string;
+}[] = [
+  {
+    id: 'E01',
+    jugadorModule: 'Mi Club Home / Resumen',
+    managerModule: 'Dashboard Operativo',
+    contrato: 'Resumen operativo por sede y período en USD.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E02',
+    jugadorModule: 'Perfil Deportivo & Expediente',
+    managerModule: 'Expediente de Jugador',
+    contrato: 'Metas, equipamiento y notas privadas son exclusivas del jugador; Manager gestiona ficha y estado.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E03',
+    jugadorModule: 'Reservas & Disponibilidad',
+    managerModule: 'Agenda, Canchas y Bloqueos',
+    contrato: 'Slot bloqueado en Confirmada / Pendiente de validación; externas privadas no bloquean.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E04',
+    jugadorModule: 'Lista de Espera',
+    managerModule: 'Lista de Espera de Canchas',
+    contrato: 'Notifica al siguiente turno al cancelar/rechazar; ventana sin cobro ni reserva automática.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E05',
+    jugadorModule: 'Partidos & Historial',
+    managerModule: 'Partidos e Historial del Club',
+    contrato: 'Reserva finalizada no genera resultado automático; externo privado excluido.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E06',
+    jugadorModule: 'Resultados & Ranking',
+    managerModule: 'Resultados, Disputas y Ranking',
+    contrato: 'Solo Competitivos Confirmados puntúan una única vez; ranking interno no federativo.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E07',
+    jugadorModule: 'Comunidad & Grupos',
+    managerModule: 'Comunidad, Planificación y Moderación',
+    contrato: 'Convocatorias con reserva vs. planificación sin bloqueo; moderación autorizada.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E08',
+    jugadorModule: 'Clases & Coach',
+    managerModule: 'Clases e Instructores',
+    contrato: 'Cruce cancha + instructor; solo metas compartidas expresamente visibles.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E09',
+    jugadorModule: 'Logros Básicos',
+    managerModule: 'Logros Básicos',
+    contrato: 'Hitos no monetarios derivados únicamente de resultados válidos confirmados.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E10',
+    jugadorModule: 'Notificaciones',
+    managerModule: 'Cola de Atención',
+    contrato: 'Eventos de pago, espera, disputas y avisos (local demo sin push/WhatsApp automático).',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E11',
+    jugadorModule: 'Comprobantes Yappy/ACH',
+    managerModule: 'Validación Manual y Reportes USD',
+    contrato: 'Cobro directo por sede, devolución manual y retención excluyendo cuentas Prueba.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+  {
+    id: 'E12',
+    jugadorModule: 'Reglas del Club',
+    managerModule: 'Configuración, Políticas y Auditoría',
+    contrato: 'Políticas editables con bitácora auditada y RBAC por sede.',
+    estadoSync: 'Pendiente de sincronización entre proyectos',
+  },
+];
 
 export const AdminSettingsView: React.FC = () => {
-  const { state, resetDemoData, sendAdminNotification, showToast, updateAfiliacion } = useApp();
+  const {
+    state,
+    resetDemoData,
+    updatePoliticasClub,
+    assignUserSedeRole,
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState<
-    'afiliaciones' | 'capacidad' | 'usuarios' | 'sistema'
+    'afiliaciones' | 'politicas' | 'usuarios' | 'contrato' | 'auditoria' | 'capacidad'
   >('afiliaciones');
 
-  // Broadcast Notification Form
-  const [notifTitulo, setNotifTitulo] = useState('');
-  const [notifMensaje, setNotifMensaje] = useState('');
+  const [horasCancel, setHorasCancel] = useState(state.politicas.horasCancelacionSinRecargo);
+  const [plazoEspera, setPlazoEspera] = useState(state.politicas.plazoReclamacionEsperaMin);
+  const [puntosBase, setPuntosBase] = useState(state.politicas.puntosVictoriaBase);
+  const [cats, setCats] = useState<RankingCategory[]>(state.politicas.categoriasHabilitadas);
+  const [politicaMotivo, setPoliticaMotivo] = useState('Actualización operativa de sede');
 
-  const adminUsers = state.usuarios.filter((u) => u.rol === 'admin' || u.rol === 'superadmin');
+  const staffUsers = state.usuarios.filter((u) => u.rol !== 'jugador');
 
-  const handleSendBroadcast = (e: React.FormEvent) => {
+  const toggleCat = (c: RankingCategory) => {
+    setCats((prev) =>
+      prev.includes(c) ? (prev.length > 1 ? prev.filter((x) => x !== c) : prev) : [...prev, c]
+    );
+  };
+
+  const handleSavePolicies = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!notifTitulo.trim() || !notifMensaje.trim()) return;
-    sendAdminNotification(notifTitulo.trim(), notifMensaje.trim(), 'Sistema');
-    setNotifTitulo('');
-    setNotifMensaje('');
-    showToast('Aviso interno publicado');
+    updatePoliticasClub(
+      {
+        horasCancelacionSinRecargo: horasCancel,
+        plazoReclamacionEsperaMin: plazoEspera,
+        puntosVictoriaBase: puntosBase,
+        categoriasHabilitadas: cats,
+      },
+      politicaMotivo.trim() || 'Ajuste de políticas'
+    );
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+    <div className="space-y-5">
       {/* Header */}
-      <div>
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1E2B45] tracking-tight">
-            Configuración y Modelo Comercial
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-3xl font-extrabold text-[#1E2B45] tracking-tight">
+            Configuración, Políticas y Contrato
           </h1>
-          <span className="px-2.5 py-0.5 rounded-full bg-[#ACD638]/25 text-[#42640F] text-[10px] font-extrabold uppercase">
-            Essential 2K
-          </span>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Afiliaciones en USD, políticas del club, permisos RBAC por sede, auditoría y contrato Mi Club V2.
+          </p>
         </div>
-        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          Control de afiliaciones de clubes, alcance de la licencia Essential 2K y gestión de perfiles administrativos.
-        </p>
+
+        <button
+          type="button"
+          onClick={resetDemoData}
+          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-extrabold text-[#18243E] flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Restablecer Demo</span>
+        </button>
       </div>
 
       {/* Tabs */}
-      <div className="bg-white rounded-2xl p-1.5 border border-slate-200/80 shadow-xs flex flex-wrap gap-1">
+      <div className="bg-white rounded-2xl p-1.5 border border-slate-200/80 shadow-xs flex flex-wrap gap-1 text-xs font-extrabold">
         {[
-          { id: 'afiliaciones', label: 'Afiliaciones de Clubes', icon: Building2 },
-          { id: 'capacidad', label: 'Capacidad Comercial Essential 2K', icon: Shield },
-          { id: 'usuarios', label: 'Perfiles Administrativos', icon: Users },
-          { id: 'sistema', label: 'Avisos y Demostración', icon: Bell },
+          { id: 'afiliaciones', label: 'Afiliaciones USD', icon: Building2 },
+          { id: 'politicas', label: 'Políticas y Reglas', icon: Sliders },
+          { id: 'usuarios', label: 'Roles por Sede (RBAC)', icon: Users },
+          { id: 'contrato', label: 'Contrato Mi Club (E01–E12)', icon: FileCheck2 },
+          { id: 'auditoria', label: `Auditoría (${state.auditoria.length})`, icon: ClipboardList },
+          { id: 'capacidad', label: 'Alcance Essential 2K', icon: Shield },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -74,358 +184,305 @@ export const AdminSettingsView: React.FC = () => {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                isActive
-                  ? 'bg-[#18243E] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl cursor-pointer ${
+                isActive ? 'bg-[#18243E] text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* ========================================================================= */}
-      {/* TAB 1: AFILIACIONES DE CLUBES (Requirement 8)                             */}
-      {/* ========================================================================= */}
       {activeTab === 'afiliaciones' && (
-        <div className="space-y-6">
-          {/* Commercial Model Note */}
-          <div className="p-4 rounded-2xl bg-[#18243E] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#ACD638] text-[#18243E] flex items-center justify-center font-extrabold shrink-0">
-                <DollarSign className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-xs font-bold text-white">
-                  Modelo Comercial de la Plataforma Essential 2K
-                </h4>
-                <p className="text-[11px] text-slate-300">
-                  La plataforma opera como un software SaaS con tarifa fija por sede (mensual o anual). La plataforma <strong>no recibe, intermedia ni comisiona</strong> sobre los pagos de las reservas de los jugadores; cada club recibe el 100% de sus ingresos directamente.
-                </p>
-              </div>
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-[#18243E] text-white flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#ACD638] text-[#18243E] flex items-center justify-center shrink-0">
+              <DollarSign className="w-5 h-5" />
             </div>
+            <p className="text-xs text-slate-200">
+              Suscripción fija mensual/anual en USD por sede. La plataforma no retiene ni comisiona pagos de reservas.
+            </p>
           </div>
 
-          {/* Affiliations Table */}
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-extrabold text-[#1E2B45]">
-                  Registro Administrativo de Afiliaciones de Clubes
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Control demostrativo de planes y renovaciones de sedes participantes
-                </p>
-              </div>
-              <span className="text-xs font-extrabold text-[#5E8210] bg-[#ACD638]/20 px-3 py-1 rounded-full">
-                {state.afiliaciones.length} Clubes Afiliados
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-400 uppercase">
-                    <th className="py-2.5">Club Afiliado</th>
-                    <th className="py-2.5 text-center">Canchas Habilitadas</th>
-                    <th className="py-2.5">Modalidad de Suscripción</th>
-                    <th className="py-2.5">Importe de Afiliación</th>
-                    <th className="py-2.5">Próxima Renovación</th>
-                    <th className="py-2.5 text-right">Estado de la Afiliación</th>
+          <div className="bg-white rounded-3xl p-5 border border-slate-200 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-400 uppercase">
+                  <th className="py-2.5">Club Afiliado</th>
+                  <th className="py-2.5 text-center">Canchas</th>
+                  <th className="py-2.5">Modalidad</th>
+                  <th className="py-2.5">Importe USD</th>
+                  <th className="py-2.5">Renovación</th>
+                  <th className="py-2.5 text-right">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium">
+                {state.afiliaciones.map((af) => (
+                  <tr key={af.id}>
+                    <td className="py-3 font-extrabold text-[#18243E]">{af.clubNombre}</td>
+                    <td className="py-3 text-center tabular-nums">{af.cantidadCanchas}</td>
+                    <td className="py-3">{af.modalidad}</td>
+                    <td className="py-3 font-extrabold text-[#273758] tabular-nums">
+                      {formatUSD(af.importeAfiliacion)} / {af.modalidad === 'Anual' ? 'año' : 'mes'}
+                    </td>
+                    <td className="py-3 text-slate-600">{af.fechaRenovacion}</td>
+                    <td className="py-3 text-right">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                          af.estado === 'Activo'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : af.estado === 'Pendiente'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {af.estado}
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
-                  {state.afiliaciones.map((af) => (
-                    <tr key={af.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3.5 font-extrabold text-[#18243E]">{af.clubNombre}</td>
-                      <td className="py-3.5 text-center font-bold">{af.cantidadCanchas} canchas</td>
-                      <td className="py-3.5">
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px]">
-                          {af.modalidad}
-                        </span>
-                      </td>
-                      <td className="py-3.5 font-extrabold text-[#273758] tabular-nums">
-                        B/. {af.importeAfiliacion.toFixed(2)}{' '}
-                        <span className="text-[10px] text-slate-400 font-normal">
-                          /{af.modalidad === 'Anual' ? 'año' : 'mes'}
-                        </span>
-                      </td>
-                      <td className="py-3.5 text-slate-600">{af.fechaRenovacion}</td>
-                      <td className="py-3.5 text-right">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                            af.estado === 'Activo'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : af.estado === 'Pendiente'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {af.estado}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <p className="text-[11px] text-slate-400 italic pt-2">
-              * Módulo demostrativo sin cobros automáticos recurrentes.
-            </p>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 2: CAPACIDAD COMERCIAL ESSENTIAL 2K (Requirement 3)                   */}
-      {/* ========================================================================= */}
-      {activeTab === 'capacidad' && (
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-6">
+      {activeTab === 'politicas' && (
+        <form
+          onSubmit={handleSavePolicies}
+          className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 space-y-4 text-xs"
+        >
+          <h3 className="text-base font-extrabold text-[#1E2B45]">
+            Políticas Operativas y Reglas Deportivas (Auditadas)
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Ventana cancelación sin recargo (horas)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={48}
+                value={horasCancel}
+                onChange={(e) => setHorasCancel(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Ventana reclamación lista de espera (min)
+              </label>
+              <input
+                type="number"
+                min={15}
+                max={240}
+                value={plazoEspera}
+                onChange={(e) => setPlazoEspera(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Factor base ranking interno (pts)
+              </label>
+              <input
+                type="number"
+                min={8}
+                max={64}
+                value={puntosBase}
+                onChange={(e) => setPuntosBase(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold"
+              />
+            </div>
+          </div>
+
           <div>
-            <h3 className="text-base font-extrabold text-[#1E2B45] flex items-center gap-2">
-              <Shield className="w-5 h-5 text-[#5E8210]" />
-              <span>Alcance Comercial de la Licencia Essential 2K (US$ 2.000)</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Capacidad incluida en el paquete de demostración comercial comercializado por US$ 2.000.
-            </p>
-          </div>
-
-          {/* 4 Scope Metrics */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-              <span className="text-[10.5px] font-bold text-slate-400 uppercase block">
-                Sedes Participantes
-              </span>
-              <strong className="text-2xl font-extrabold text-[#18243E] block">
-                {state.sedes.length} / 3 sedes
-              </strong>
-              <div className="w-full bg-slate-200 rounded-full h-1.5 mt-2">
-                <div
-                  className="bg-[#ACD638] h-1.5 rounded-full"
-                  style={{ width: `${(state.sedes.length / 3) * 100}%` }}
-                />
-              </div>
-              <span className="text-[10px] text-slate-500 block mt-1">
-                Hasta 3 sedes simultáneas
-              </span>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-              <span className="text-[10.5px] font-bold text-slate-400 uppercase block">
-                Canchas en Total
-              </span>
-              <strong className="text-2xl font-extrabold text-[#18243E] block">
-                {state.canchas.length} / 20 canchas
-              </strong>
-              <div className="w-full bg-slate-200 rounded-full h-1.5 mt-2">
-                <div
-                  className="bg-[#5E8210] h-1.5 rounded-full"
-                  style={{ width: `${(state.canchas.length / 20) * 100}%` }}
-                />
-              </div>
-              <span className="text-[10px] text-slate-500 block mt-1">
-                Hasta 20 canchas en total
-              </span>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-              <span className="text-[10.5px] font-bold text-slate-400 uppercase block">
-                Jugadores Registrados
-              </span>
-              <strong className="text-2xl font-extrabold text-[#18243E] block">
-                {state.usuarios.filter((u) => u.rol === 'jugador').length} / 1.000 miembros
-              </strong>
-              <div className="w-full bg-slate-200 rounded-full h-1.5 mt-2">
-                <div
-                  className="bg-[#273758] h-1.5 rounded-full"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      (state.usuarios.filter((u) => u.rol === 'jugador').length / 1000) * 100
-                    )}%`,
-                  }}
-                />
-              </div>
-              <span className="text-[10px] text-slate-500 block mt-1">
-                Hasta 1.000 usuarios en padrón
-              </span>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-              <span className="text-[10.5px] font-bold text-slate-400 uppercase block">
-                Estructura Administrativa
-              </span>
-              <strong className="text-base font-extrabold text-[#18243E] block mt-1">
-                1 Admin General
-              </strong>
-              <span className="text-xs text-slate-600 block">
-                + Admins independientes por sede
-              </span>
-              <span className="text-[10px] text-emerald-700 font-bold block mt-2">
-                ● Separación de permisos activa
-              </span>
+            <span className="font-bold text-slate-700 block mb-2">Categorías habilitadas:</span>
+            <div className="flex flex-wrap gap-2">
+              {(['Junior', 'Amateur', 'Profesional'] as RankingCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => toggleCat(cat)}
+                  className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer border ${
+                    cats.includes(cat)
+                      ? 'bg-[#18243E] text-[#ACD638] border-[#18243E]'
+                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
-            <span className="font-extrabold text-[#18243E] block">
-              Nota sobre la capacidad demostrativa:
-            </span>
-            <p>
-              Estos parámetros representan el alcance comercial ofrecido en la propuesta Essential 2K por US$ 2.000 para clubes de tenis en Panamá. No constituyen un límite técnico forzado, sino la delimitación contractual del producto.
-            </p>
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">
+              Motivo del cambio (se registra en Auditoría)
+            </label>
+            <input
+              type="text"
+              required
+              value={politicaMotivo}
+              onChange={(e) => setPoliticaMotivo(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200"
+            />
           </div>
-        </div>
+
+          <button
+            type="submit"
+            className="px-5 py-2.5 rounded-xl bg-[#ACD638] text-[#16223B] font-extrabold cursor-pointer"
+          >
+            Guardar Políticas en Auditoría
+          </button>
+        </form>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 3: USUARIOS Y PERFILES ADMINISTRATIVOS (Requirement 12)               */}
-      {/* ========================================================================= */}
       {activeTab === 'usuarios' && (
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-          <div className="pb-3 border-b border-slate-100">
-            <h3 className="text-base font-extrabold text-[#1E2B45]">
-              Perfiles Administrativos Demostrativos
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Simulación de permisos entre el Administrador General y Administradores independientes de Sede.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Perfil 1: Admin General */}
-            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#18243E] text-[#ACD638] flex items-center justify-center font-bold">
-                  <Globe className="w-5 h-5" />
-                </div>
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 space-y-4 text-xs">
+          <h3 className="text-base font-extrabold text-[#1E2B45]">
+            Cuentas Administrativas y Permisos por Sede (RBAC)
+          </h3>
+          <div className="space-y-2.5">
+            {staffUsers.map((u) => (
+              <div
+                key={u.id}
+                className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
                 <div>
-                  <h4 className="font-extrabold text-sm text-[#18243E]">
-                    Administrador General (Nacional)
-                  </h4>
-                  <span className="text-[11px] text-[#5E8210] font-bold">
-                    Supervisión multi-sede global
+                  <strong className="text-sm text-[#18243E] block">{u.nombre}</strong>
+                  <span className="text-slate-500">
+                    {u.email} · Sedes:{' '}
+                    {u.autorizadoSedes?.length
+                      ? u.autorizadoSedes
+                          .map((sid) => state.sedes.find((s) => s.id === sid)?.nombre || sid)
+                          .join(', ')
+                      : 'Global'}
                   </span>
                 </div>
+                <select
+                  value={u.rol}
+                  onChange={(e) =>
+                    assignUserSedeRole(
+                      u.id,
+                      e.target.value as Role,
+                      u.autorizadoSedes || [state.sedes[0]?.id || 'sede_tcp']
+                    )
+                  }
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 font-bold text-[#1E2B45]"
+                >
+                  <option value="superadmin">superadmin (Global)</option>
+                  <option value="admin">admin (Sede)</option>
+                  <option value="recepcion">recepcion</option>
+                  <option value="finanzas">finanzas</option>
+                  <option value="mantenimiento">mantenimiento</option>
+                  <option value="instructor">instructor</option>
+                </select>
               </div>
-              <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-                <li>Consulta y gestiona las 3 sedes participantes.</li>
-                <li>Administra afiliaciones comerciales de clubes.</li>
-                <li>Acceso a reportes agregados nacionales.</li>
-                <li>Crea y configura nuevas sedes e instalaciones.</li>
-              </ul>
-            </div>
-
-            {/* Perfil 2: Admin de Sede */}
-            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#ACD638] text-[#16223B] flex items-center justify-center font-bold">
-                  <Shield className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-extrabold text-sm text-[#18243E]">
-                    Administrador de Sede
-                  </h4>
-                  <span className="text-[11px] text-slate-500 font-bold">
-                    Carlos Morales · Tenis Club Panamá
-                  </span>
-                </div>
-              </div>
-              <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-                <li>Gestiona únicamente canchas y reservas de su sede.</li>
-                <li>Valida y aprueba los pagos de sus clientes.</li>
-                <li>Asigna horarios a sus instructores y clases.</li>
-                <li>Consulta disponibilidad y bloquea turnos locales.</li>
-              </ul>
-            </div>
+            ))}
           </div>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 4: AVISOS Y DEMOSTRACIÓN                                              */}
-      {/* ========================================================================= */}
-      {activeTab === 'sistema' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Emitir aviso */}
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="pb-2 border-b border-slate-100">
-              <h3 className="text-base font-extrabold text-[#1E2B45] flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[#5E8210]" />
-                <span>Emitir Aviso Interno</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Publica una notificación demostrativa en el sistema
-              </p>
-            </div>
-
-            <form onSubmit={handleSendBroadcast} className="space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Título del Aviso</label>
-                <input
-                  type="text"
-                  required
-                  value={notifTitulo}
-                  onChange={(e) => setNotifTitulo(e.target.value)}
-                  placeholder="Ej. Torneo Interno de Dobles este Sábado"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-[#1E2B45] focus:outline-none focus:ring-2 focus:ring-[#ACD638]"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Mensaje</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={notifMensaje}
-                  onChange={(e) => setNotifMensaje(e.target.value)}
-                  placeholder="Detalles del aviso para los administradores y usuarios..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-[#1E2B45] focus:outline-none focus:ring-2 focus:ring-[#ACD638]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-[#18243E] hover:bg-[#273758] text-white font-extrabold transition cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Send className="w-3.5 h-3.5 text-[#ACD638]" />
-                <span>Publicar Notificación</span>
-              </button>
-            </form>
+      {activeTab === 'contrato' && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1">
+            <strong className="block">
+              Estado de sincronización externa: Pendiente de sincronización entre proyectos
+            </strong>
+            <p>
+              Este panel administrativo opera sobre estado local demostrado; la app independiente del jugador (Mi Club V2) debe integrarse vía backend compartido. Brechas declaradas: clima en vivo, lector QR físico de recepción y envíos reales push/correo/WhatsApp.
+            </p>
           </div>
 
-          {/* Reinicio demo */}
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4 flex flex-col justify-between">
-            <div className="space-y-3">
-              <div className="pb-2 border-b border-slate-100">
-                <h3 className="text-base font-extrabold text-[#1E2B45] flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4 text-slate-600" />
-                  <span>Control de Datos de Demostración</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Restaura los 3 clubes, las 9 canchas y los casos demostrativos de validación de pagos.
-                </p>
+          <div className="bg-white rounded-3xl p-5 border border-slate-200 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-bold text-slate-400 uppercase">
+                  <th className="py-2.5">ID</th>
+                  <th className="py-2.5">Módulo Jugador (Mi Club V2)</th>
+                  <th className="py-2.5">Contraparte Manager V2</th>
+                  <th className="py-2.5">Regla / Privacidad</th>
+                  <th className="py-2.5">Estado Sincronización</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {MI_CLUB_V2_CONTRACT.map((row) => (
+                  <tr key={row.id}>
+                    <td className="py-3 font-mono font-bold text-[#273758]">{row.id}</td>
+                    <td className="py-3 font-bold text-[#18243E]">{row.jugadorModule}</td>
+                    <td className="py-3 font-semibold text-[#5E8210]">{row.managerModule}</td>
+                    <td className="py-3 text-slate-600">{row.contrato}</td>
+                    <td className="py-3">
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                        {row.estadoSync}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'auditoria' && (
+        <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3 text-xs">
+          <h3 className="text-base font-extrabold text-[#1E2B45]">
+            Bitácora de Auditoría ({state.auditoria.length} eventos)
+          </h3>
+          <div className="space-y-2 max-h-[60vh] overflow-y-auto">
+            {state.auditoria.map((a) => (
+              <div
+                key={a.id}
+                className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div>
+                  <strong className="text-[#18243E]">{a.accion}</strong>
+                  <span className="text-slate-500 ml-2">
+                    por {a.actor} ({a.rol})
+                  </span>
+                  <p className="text-slate-600 mt-0.5">{a.detalle}</p>
+                </div>
+                <span className="font-mono text-[11px] text-slate-400 shrink-0">{a.fecha}</span>
               </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Si modificaste o aprobaste pagos durante una demostración comercial y deseas volver a mostrar el estado inicial con comprobantes pendientes de validación, puedes reiniciar los datos en cualquier momento.
-              </p>
+      {activeTab === 'capacidad' && (
+        <div className="bg-white rounded-3xl p-6 border border-slate-200 space-y-4 text-xs">
+          <h3 className="text-base font-extrabold text-[#1E2B45]">
+            Alcance Comercial Essential 2K (USD)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[10px] font-bold text-slate-400 uppercase block">Sedes</span>
+              <strong className="text-2xl font-extrabold text-[#18243E] tabular-nums">
+                {state.sedes.length} / {state.politicas.maxSedesEssential}
+              </strong>
             </div>
-
-            <button
-              type="button"
-              onClick={resetDemoData}
-              className="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#18243E] font-extrabold text-xs transition cursor-pointer flex items-center justify-center gap-2"
-            >
-              <RotateCcw className="w-4 h-4 text-slate-500" />
-              <span>Restablecer Datos Iniciales Essential 2K</span>
-            </button>
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[10px] font-bold text-slate-400 uppercase block">Canchas</span>
+              <strong className="text-2xl font-extrabold text-[#18243E] tabular-nums">
+                {state.canchas.length} / {state.politicas.maxCanchasEssential}
+              </strong>
+            </div>
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[10px] font-bold text-slate-400 uppercase block">
+                Jugadores
+              </span>
+              <strong className="text-2xl font-extrabold text-[#18243E] tabular-nums">
+                {state.usuarios.filter((u) => u.rol === 'jugador').length} /{' '}
+                {state.politicas.maxJugadoresEssential}
+              </strong>
+            </div>
           </div>
         </div>
       )}

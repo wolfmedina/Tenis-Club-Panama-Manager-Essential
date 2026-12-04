@@ -1,9 +1,32 @@
-export type Role = 'jugador' | 'admin' | 'instructor' | 'superadmin';
-export type AdminSubRole = 'propietario' | 'recepcion' | 'general' | 'sede';
+export type Role =
+  | 'superadmin'
+  | 'admin'
+  | 'recepcion'
+  | 'finanzas'
+  | 'mantenimiento'
+  | 'instructor'
+  | 'jugador';
+
+export type AdminSubRole =
+  | 'general'
+  | 'sede'
+  | 'recepcion'
+  | 'finanzas'
+  | 'mantenimiento'
+  | 'propietario';
+
 export type RankingCategory = 'Junior' | 'Amateur' | 'Profesional';
 export type SkillLevel = 'Principiante' | 'Intermedio' | 'Avanzado' | 'Pro';
 export type Modality = 'Individual' | 'Dobles' | 'Dobles mixto';
 export type SurfaceType = 'Dura (Hard Court)' | 'Arcilla' | 'Césped Sintético';
+
+export interface ObjetivoCompartidoAlumno {
+  id: string;
+  instructorId: string;
+  titulo: string;
+  compartidoExpresamente: boolean;
+  fechaCompartido: string;
+}
 
 export interface Usuario {
   id: string;
@@ -20,15 +43,19 @@ export interface Usuario {
   ganados: number;
   perdidos: number;
   asistenciaScore: number;
+  estadoCuenta?: 'Activo' | 'Suspendido' | 'Prueba';
   esMenor?: boolean;
   tutorNombre?: string;
+  tutorTelefono?: string;
   verificadoPro?: boolean;
   favoritosSedes: string[];
-  autorizadoSedes?: string[]; // IDs de sedes autorizadas para administradores de sede
+  autorizadoSedes?: string[]; // IDs de sedes autorizadas para roles de sede
   avatarSeed: string;
   avatarUrl?: string;
   pushHabilitado: boolean;
   recordatoriosFrecuencia: 'diario' | 'semanal' | 'desactivado';
+  // Exclusivamente objetivos que el jugador compartió expresamente con su instructor
+  objetivosCompartidos?: ObjetivoCompartidoAlumno[];
 }
 
 export interface Organizacion {
@@ -60,7 +87,7 @@ export interface Sede {
   imagenVariant: 'night-club' | 'coastal-palm' | 'balboa-park' | 'west-clay';
   fotografiaUrl?: string;
   activa: boolean;
-  // Essential 2K specific fields
+  // Essential fields
   adminResponsable: string;
   adminEmail: string;
   telefonoWhatsapp: string;
@@ -154,7 +181,7 @@ export interface Reserva {
   modalidad: Modality;
   participantes: string[];
   estado: ReservaEstado;
-  asistenciaValidada?: boolean;
+  asistenciaValidada?: boolean; // Asistencia en recepción (demo local, sin scanner QR externo)
   precioCancha: number;
   cargoServicio: number;
   totalPagado: number;
@@ -163,9 +190,11 @@ export interface Reserva {
   referenciaPago?: string;
   comprobante?: ComprobanteDetalle;
   motivoRechazo?: string;
+  motivoDevolucion?: string;
   creadaEn: string;
-  tipoOrigen: 'Jugador' | 'Manual Admin' | 'Clase';
+  tipoOrigen: 'Jugador' | 'Manual Admin' | 'Clase' | 'Lista de espera';
   notas?: string;
+  partidoId?: string;
 }
 
 export interface BloqueoCancha {
@@ -177,6 +206,23 @@ export interface BloqueoCancha {
   duracionMin: number;
   motivo: 'Mantenimiento' | 'Lluvia' | 'Torneo / Institucional' | 'Bloqueo Administrativo';
   creadoPor: string;
+}
+
+export interface ListaEsperaEntry {
+  id: string;
+  sedeId: string;
+  canchaId: string;
+  fecha: string;
+  horaInicio: string;
+  duracionMin: 60 | 90 | 120;
+  usuarioId: string;
+  prioridadOrden: number;
+  preferenciaHorario?: string;
+  estado: 'En espera' | 'Notificada' | 'Reclamada' | 'Vencida' | 'Cancelada';
+  creadoEn: string;
+  notificadoEn?: string;
+  plazoReclamacionHasta?: string; // ISO datetime o HH:MM legible
+  reservaGeneradaId?: string;
 }
 
 export interface Instructor {
@@ -200,6 +246,17 @@ export interface Instructor {
   horariosDisponibles: string[];
 }
 
+export interface EvaluacionAlumno {
+  id: string;
+  claseId: string;
+  instructorId: string;
+  alumnoId: string;
+  fecha: string;
+  nivelTecnico: number; // 1-5
+  comentarioAutorizado: string;
+  compartidoConAlumno: boolean;
+}
+
 export interface ClaseProgramada {
   id: string;
   sedeId: string;
@@ -214,25 +271,152 @@ export interface ClaseProgramada {
   cupoMax: number;
   alumnosIds: string[];
   asistenciaIds: string[];
+  pagoConfirmadoIds?: string[];
   estado: 'Abierta' | 'Completa' | 'Finalizada' | 'Cancelada';
   evaluacionPromedio?: number;
+}
+
+export type PartidoTipo = 'Amistoso' | 'Competitivo' | 'Externo personal';
+
+export interface PartidoCambioEntry {
+  fecha: string;
+  actor: string;
+  detalle: string;
 }
 
 export interface PartidoOrganizado {
   id: string;
   titulo: string;
+  tipo: PartidoTipo;
   sedeId: string;
   canchaId: string;
   fecha: string;
   horaInicio: string;
   duracionMin: number;
   modalidad: Modality;
+  categoria?: RankingCategory;
   nivel: SkillLevel;
+  origenReservaId?: string;
+  soloLecturaExterno?: boolean;
+  privadoExterno?: boolean;
+  organizadorId?: string;
   organizadorNombre: string;
   organizadorTelefono: string;
   jugadores: { id: string; nombre: string; avatarSeed: string; telefono?: string }[];
   cupoMax: number;
   estado: 'Abierto' | 'Completo' | 'Jugado' | 'Cancelado';
+  cambioHistorial?: PartidoCambioEntry[];
+}
+
+export type ResultadoEstado =
+  | 'Borrador'
+  | 'Pendiente'
+  | 'Confirmado'
+  | 'Disputado'
+  | 'Anulado';
+
+export interface ResultadoPartido {
+  id: string;
+  partidoId: string;
+  sedeId: string;
+  fecha: string;
+  duracionMin?: number; // Solo si fue registrada explícitamente
+  tipo: PartidoTipo;
+  modalidad: Modality;
+  categoria: RankingCategory;
+  equipoAIds: string[];
+  equipoBIds: string[];
+  sets: string; // e.g. "6-4, 6-3"
+  ganadorEquipo: 'A' | 'B';
+  estado: ResultadoEstado;
+  eloProcesado: boolean;
+  eloDeltaAplicado?: number;
+  confirmadoPorIds: string[];
+  evidenciaTexto?: string;
+  motivoDisputa?: string;
+  resolucionMotivo?: string;
+  creadoPorId: string;
+  actualizadoEn: string;
+}
+
+export interface ConvocatoriaConReserva {
+  id: string;
+  titulo: string;
+  sedeId: string;
+  canchaId: string;
+  reservaId: string;
+  fecha: string;
+  horaInicio: string;
+  duracionMin: 60 | 90 | 120;
+  modalidad: Modality;
+  nivel: SkillLevel;
+  organizadorId: string;
+  organizadorNombre: string;
+  participantesIds: string[];
+  cupoMax: number;
+  listaEsperaCupoIds: string[];
+  estado: 'Abierta' | 'Cupo cerrado' | 'Cancelada';
+  permiteMenores: boolean;
+}
+
+export interface PlanificacionGrupo {
+  id: string;
+  titulo: string;
+  sedePreferidaId: string;
+  creadorId: string;
+  creadorNombre: string;
+  modalidad: Modality;
+  nivel: SkillLevel;
+  opcionesPropuestas: {
+    id: string;
+    fecha: string;
+    horaInicio: string;
+    canchaSugeridaId?: string;
+    votosUserIds: string[];
+  }[];
+  quorumRequerido: number;
+  miembrosInteresadosIds: string[];
+  estado: 'Planificando' | 'Quórum alcanzado' | 'Convertida a reserva' | 'Archivada';
+  reservaConvertidaId?: string;
+  permiteMenores: boolean;
+}
+
+export interface ReporteModeracion {
+  id: string;
+  sedeId: string;
+  origen: 'Convocatoria' | 'Planificación' | 'Partido' | 'Jugador';
+  referenciaId: string;
+  reportadoPorId: string;
+  usuarioReportadoId?: string;
+  motivo: string;
+  detalleAutorizado: string;
+  involucraMenor?: boolean;
+  estado: 'Abierto' | 'En revisión' | 'Resuelto' | 'Desestimado';
+  accionTomada?: string;
+  creadoEn: string;
+}
+
+export interface LogroConfig {
+  id: string;
+  codigo: string;
+  nombre: string;
+  tipoHito: 'Primera victoria' | 'Partidos jugados' | 'Actividad mensual';
+  descripcion: string;
+  umbral: number;
+  activo: boolean;
+  notificarAlAlcanzar: boolean;
+  soloResultadosConfirmados: boolean;
+}
+
+export interface LogroIncidencia {
+  id: string;
+  sedeId: string;
+  logroId: string;
+  usuarioId: string;
+  detalle: string;
+  estado: 'Pendiente' | 'Resuelta' | 'Rechazada';
+  resolucionNota?: string;
+  creadaEn: string;
 }
 
 export interface AfiliacionClub {
@@ -260,9 +444,24 @@ export interface IncidenciaMantenimiento {
 export interface Notificacion {
   id: string;
   usuarioId: string; // 'ALL' o id específico
+  sedeId?: string;
   titulo: string;
   mensaje: string;
-  categoria: 'Reserva' | 'Pago' | 'Clase' | 'Partido' | 'Sistema';
+  categoria:
+    | 'Reserva'
+    | 'Espera'
+    | 'Pago'
+    | 'Clase'
+    | 'Disputa'
+    | 'Moderación'
+    | 'Logro'
+    | 'Partido'
+    | 'Sistema';
+  prioridad?: 'Alta' | 'Media' | 'Baja';
+  estadoAtencion?: 'Pendiente' | 'En proceso' | 'Resuelta';
+  asignadoA?: string;
+  moduloDestino?: AdminModule;
+  entidadId?: string;
   leida: boolean;
   fechaTexto: string;
 }
@@ -277,41 +476,79 @@ export interface AuditoriaEntry {
   sedeId?: string;
 }
 
+export interface PoliticaClub {
+  categoriasHabilitadas: RankingCategory[];
+  horasCancelacionSinRecargo: number;
+  plazoReclamacionEsperaMin: number;
+  puntosVictoriaBase: number;
+  maxSedesEssential: number;
+  maxCanchasEssential: number;
+  maxJugadoresEssential: number;
+  notificacionesEsperaActivas: boolean;
+  notificacionesResultadosActivas: boolean;
+  notificacionesLogrosActivas: boolean;
+  proteccionMenoresEstricta: boolean;
+}
+
 export interface AppState {
   currentUserId: string;
   activeSedeId: string;
   isAuthenticated: boolean;
   serviceFeePct: number;
+  politicas: PoliticaClub;
   usuarios: Usuario[];
   organizaciones: Organizacion[];
   sedes: Sede[];
   canchas: Cancha[];
   reservas: Reserva[];
   bloqueos: BloqueoCancha[];
+  listaEspera: ListaEsperaEntry[];
   instructores: Instructor[];
   clases: ClaseProgramada[];
+  evaluaciones: EvaluacionAlumno[];
   partidos: PartidoOrganizado[];
+  resultados: ResultadoPartido[];
+  convocatorias: ConvocatoriaConReserva[];
+  planificaciones: PlanificacionGrupo[];
+  reportesModeracion: ReporteModeracion[];
+  logros: LogroConfig[];
+  logrosIncidencias: LogroIncidencia[];
   afiliaciones: AfiliacionClub[];
   incidencias: IncidenciaMantenimiento[];
   notificaciones: Notificacion[];
   auditoria: AuditoriaEntry[];
 }
 
-// 1. SIMPLIFICACIÓN DEL MENÚ LATERAL SEGÚN REQUERIMIENTO STRICTO:
 export type AdminModule =
-  // OPERACIONES
+  // Inicio
   | 'dashboard'
+  // Operación
   | 'calendario'
   | 'instalaciones'
   | 'canchas'
-  // COMUNIDAD DEPORTIVA
+  | 'espera'
+  // Deportivo / Jugadores (correspondencia directa Mi Club E01-E12)
   | 'jugadores'
-  | 'clases_instructores'
   | 'partidos'
-  // ADMINISTRACIÓN
+  | 'resultados_ranking'
+  | 'comunidad'
+  | 'logros'
+  // Clases e instructores
+  | 'clases_instructores'
+  // Finanzas y reportes
   | 'validacion_pagos'
   | 'reportes'
+  // Atención y configuración
+  | 'notificaciones'
   | 'configuracion';
+
+export interface NavFilterIntent {
+  estado?: string;
+  tipo?: string;
+  tab?: string;
+  sedeId?: string;
+  search?: string;
+}
 
 export interface SedeInput {
   nombre: string;
@@ -364,6 +601,9 @@ export interface JugadorInput {
   distrito: string;
   categoria: RankingCategory;
   nivel: SkillLevel;
+  esMenor?: boolean;
+  tutorNombre?: string;
+  tutorTelefono?: string;
 }
 
 export interface InstructorInput {
